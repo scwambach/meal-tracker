@@ -1,5 +1,6 @@
 import { getStore } from "@netlify/blobs";
 import { z } from "zod";
+import { storeName } from "./users.ts";
 
 export const ACTIVITY = {
   sedentary: { factor: 1.2, label: "Desk job, little exercise" },
@@ -72,7 +73,7 @@ export function computeTargets(p: Profile): Targets {
   };
 }
 
-const store = () => getStore({ name: "settings", consistency: "strong" });
+const store = () => getStore({ name: storeName("settings"), consistency: "strong" });
 
 export async function getProfile(): Promise<Profile | null> {
   return (await store().get("profile", { type: "json" })) as Profile | null;

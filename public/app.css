@@ -513,3 +513,7 @@ dialog.chat::backdrop { background: rgb(15 10 35 / 0.45); }
   dialog.chat { margin: auto; max-width: 560px; height: 80vh; max-height: 760px; border-radius: 28px; }
   dialog.chat[open] { animation: pop 0.18s ease-out; }
 }
+
+.signin { text-align: center; margin: 16px 0 0; }
+.signin button { padding: 13px 22px; border-radius: 14px; font-weight: 800; }
+.signin .btn-secondary { background: none; color: var(--muted); font-weight: 700; }

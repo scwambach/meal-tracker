@@ -1,13 +1,12 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { Config } from "@netlify/functions";
 import { chat } from "../lib/assistant.ts";
-import { authorized, json, readBody } from "../lib/http.ts";
+import { json, readBody, signedIn } from "../lib/http.ts";
 
 // POST /api/chat with { messages } (the conversation so far, in Messages API format).
-// Needs the site passcode, since every call spends Anthropic API credit.
-export default async (req: Request) => {
+// Needs a user's passcode: every call spends Anthropic API credit, and the tools act on their data.
+export default signedIn(async (req: Request) => {
   if (req.method !== "POST") return json({ error: "method not allowed" }, 405);
-  if (!authorized(req, { allowPasscode: true })) return json({ error: "unauthorized" }, 401);
   if (!process.env.ANTHROPIC_API_KEY) {
     return json({ error: "Claude isn't set up yet. Add ANTHROPIC_API_KEY to the site's Netlify environment variables." }, 503);
   }
@@ -28,6 +27,6 @@ export default async (req: Request) => {
     if (err instanceof Anthropic.APIError) return json({ error: `Claude had a problem (${err.status}). Try again.` }, 502);
     return json({ error: "Something went wrong talking to Claude." }, 500);
   }
-};
+});
 
 export const config: Config = { path: "/api/chat", method: "POST" };

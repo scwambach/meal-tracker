@@ -13,7 +13,8 @@ Hosted on Netlify. Data lives in [Netlify Blobs](https://docs.netlify.com/build/
 - **History**: every day you've logged, with how far it was over or under your goal.
 - **Goals**: enter your sex, age, height, weight, activity level and how fast you want to lose. Your daily and weekly calorie and macro targets update live as you type.
 - Tap any meal to see its item-by-item breakdown and the assumptions Claude made.
-- Meals, workouts and weigh-ins can be deleted from the app. You're asked to confirm first, and asked once per device for your site passcode.
+- Meals, workouts and weigh-ins can be deleted from the app. You're asked to confirm first.
+- **Two people**: each person has their own passcode and their own Claude connector, and sees only their own meals, workouts, weigh-ins and goals. The app asks for your passcode once per device; **Sign out on this device** at the bottom of Goals lets someone else sign in.
 
 On iPhone, open the site in Safari and tap Share → **Add to Home Screen** so it runs full-screen like an app. On Android, use Chrome's menu → **Install app**.
 
@@ -25,15 +26,15 @@ Your resting burn is estimated with the Mifflin–St Jeor equation, then multipl
 
 - `public/` is the app: static HTML, CSS and JS that read from the API.
 - `netlify/functions/meals.mts` is the API.
-  - `GET /api/meals?from=YYYY-MM-DD&to=YYYY-MM-DD` and `GET /api/meals/:id` are public.
-  - `POST /api/meals`, `PATCH /api/meals/:id` and `DELETE /api/meals/:id` require `Authorization: Bearer $MEAL_API_TOKEN`.
+  - `GET /api/meals?from=YYYY-MM-DD&to=YYYY-MM-DD`, `GET /api/meals/:id`, `POST /api/meals`, `PATCH /api/meals/:id` and `DELETE /api/meals/:id`.
   - `/api/workouts` and `/api/weights` (plus `/:id`) work the same way, for workouts and weigh-ins.
-  - Writes also accept `SITE_PASSCODE`, which is how the website deletes items and logs weigh-ins.
-  - `GET /api/profile` returns your profile and computed targets. `PUT /api/profile` accepts either `MEAL_API_TOKEN` or `SITE_PASSCODE`.
+  - `GET /api/profile` returns your profile and computed targets; `PUT /api/profile` saves it.
+  - Every request needs `Authorization: Bearer <passcode>` and only sees that person's data. `MEAL_API_TOKEN` also works, as the first person.
 - `netlify/lib/meals.ts` holds the meal schema and storage. Totals are computed on the server from each meal's items.
 - `netlify/lib/workouts.ts` and `netlify/lib/weights.ts` hold the workout and weigh-in schemas. Weigh-ins also keep the profile's weight in sync.
 - `netlify/lib/records.ts` and `netlify/lib/crud.ts` hold the date-keyed storage and REST handler that meals and workouts share.
 - `netlify/lib/goals.ts` holds the profile schema and goal math.
+- `netlify/lib/users.ts` lists the two people and scopes storage to whoever is signed in. The first person uses the original store names (`meals`, `settings`, ...); the second person's stores end in `-user2`.
 - `netlify/functions/mcp.mts` is the MCP server Claude connects to, and `netlify/lib/mcp.ts` holds its tools. They read and write storage directly rather than going through the API.
 - `netlify/functions/chat.mts` (`POST /api/chat`, needs `SITE_PASSCODE`) and `netlify/lib/assistant.ts` power Ask Claude. They call the Claude API (Claude Opus 5.5) with the MCP tools connected in-process, so the app and the connector behave the same. Each request runs at most about 40 seconds of the turn, and the app calls again to continue if needed. `public/chat.js` is the chat UI; the conversation lives only in the browser tab.
 - `public/budget.js` holds the weekly budget math (including the 25% of workout burn added back), shared by the app and the MCP tools.
@@ -43,11 +44,12 @@ Your resting burn is estimated with the Mifflin–St Jeor equation, then multipl
 1. Push this repo to GitHub and import it in Netlify (no build settings needed; `netlify.toml` covers them).
 2. In **Site configuration → Environment variables**, set:
    - `MEAL_API_TOKEN`: a long random string, e.g. `openssl rand -hex 32`, for writing to the API directly.
-   - `SITE_PASSCODE`: a short code you'll type once per device to save your goals.
-   - `MCP_AUTH_TOKEN`: another long random string. The MCP endpoint refuses every request until it's set.
+   - `SITE_PASSCODE`: the first person's passcode, typed once per device.
+   - `MCP_AUTH_TOKEN`: another long random string, for the first person's Claude connector. The MCP endpoint refuses every request until it's set.
+   - `USER2_PASSCODE` and `USER2_MCP_TOKEN`: the same two values for the second person. Their passcode must differ from the first person's. Leave these unset for a single-person site.
    - `ANTHROPIC_API_KEY`: an API key from https://console.anthropic.com, for Ask Claude. API usage is billed by Anthropic separately from a Claude subscription. Without it, everything else works and Ask Claude says it isn't set up.
    - `TIMEZONE`: your IANA time zone, e.g. `America/Chicago`. Netlify runs in UTC, so without this Claude's "today" rolls over at the wrong time.
-3. In Claude, add a custom connector with the URL `https://<your-site>.netlify.app/mcp/<MCP_AUTH_TOKEN>`. Clients that can send headers can instead use `/mcp` with `Authorization: Bearer <MCP_AUTH_TOKEN>`.
+3. In Claude, each person adds a custom connector with their own URL: `https://<your-site>.netlify.app/mcp/<MCP_AUTH_TOKEN>` for the first person, `/mcp/<USER2_MCP_TOKEN>` for the second. Clients that can send headers can instead use `/mcp` with `Authorization: Bearer <token>`.
 
 ## Local development
 
@@ -61,4 +63,4 @@ The site runs at http://localhost:8888, with Blobs in local sandbox mode. Add `M
 
 ## Privacy note
 
-The meal log is readable by anyone who has the site URL. To make it private, turn on Netlify's password protection for the site, or ask for a login to be added.
+Every API call needs a passcode, so the log is only visible to the person signed in. The page itself (HTML, CSS, JS) is public, but it has no data in it. Ask Claude uses one `ANTHROPIC_API_KEY` for both people.

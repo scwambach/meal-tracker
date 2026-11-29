@@ -1,4 +1,5 @@
 import { getStore } from "@netlify/blobs";
+import { storeName } from "./users.ts";
 
 /** Fields every dated record (meal, workout) has. */
 export type Dated = { id: string; date: string; time?: string; created_at: string; updated_at: string };
@@ -11,7 +12,7 @@ export function collection<In extends { date: string; time?: string }, Out exten
   name: string,
   finish: (record: In & Dated) => Out,
 ) {
-  const store = () => getStore({ name, consistency: "strong" });
+  const store = () => getStore({ name: storeName(name), consistency: "strong" });
   const keyFor = (r: Pick<Dated, "date" | "id">) => `${r.date}/${r.id}`;
 
   async function findKey(id: string): Promise<string | undefined> {

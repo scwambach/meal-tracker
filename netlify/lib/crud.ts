@@ -1,6 +1,6 @@
 import type { Context } from "@netlify/functions";
 import type { z } from "zod";
-import { authorized, json, readBody } from "./http.ts";
+import { json, readBody, signedIn } from "./http.ts";
 
 /** Only the fields the caller actually sent, so schema defaults don't clobber stored values on a patch. */
 export function sentFields<T>(parsed: Partial<T>, body: unknown): Partial<T> {
@@ -18,14 +18,14 @@ type Ops<In, Out> = {
 
 /**
  * REST handler for a dated collection at /api/<plural> and /api/<plural>/:id.
- * Reads are public; writes need MEAL_API_TOKEN (the MCP server) or SITE_PASSCODE (the website).
+ * Every request needs a user's passcode (or MEAL_API_TOKEN) and only sees that user's data.
  */
 export function crudHandler<In, Out>(
   plural: string,
   schemas: { input: z.ZodType<In>; patch: z.ZodType<Partial<In>> },
   ops: Ops<In, Out>,
 ) {
-  return async (req: Request, context: Context) => {
+  return signedIn(async (req: Request, context: Context) => {
     // Some Netlify CLI versions don't populate params locally, so fall back to the path itself.
     const id = context.params?.id ?? new URL(req.url).pathname.split("/")[3] ?? undefined;
 
@@ -39,8 +39,6 @@ export function crudHandler<In, Out>(
       const to = url.searchParams.get("to") ?? undefined;
       return json({ [plural]: await ops.list(from, to) });
     }
-
-    if (!authorized(req, { allowPasscode: true })) return json({ error: "unauthorized" }, 401);
 
     if (req.method === "POST" && !id) {
       const parsed = schemas.input.safeParse(await readBody(req));
@@ -61,5 +59,5 @@ export function crudHandler<In, Out>(
     }
 
     return json({ error: "method not allowed" }, 405);
-  };
+  });
 }

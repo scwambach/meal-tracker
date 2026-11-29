@@ -135,24 +135,47 @@ const sumTotals = (list) =>
     { calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0, fiber_g: 0 },
   );
 
-async function load() {
+/** Loads everything for whoever is signed in on this device. `quiet` skips asking for a passcode. */
+async function load({ quiet = false } = {}) {
+  if (quiet && !store.get("passcode")) return;
   try {
-    const [mealsRes, profileRes, workoutsRes, weightsRes] = await Promise.all([
-      fetch("/api/meals", { cache: "no-store" }),
-      fetch("/api/profile", { cache: "no-store" }),
-      fetch("/api/workouts", { cache: "no-store" }),
-      fetch("/api/weights", { cache: "no-store" }),
-    ]);
-    if (!mealsRes.ok) throw new Error(`HTTP ${mealsRes.status}`);
+    // The profile goes first so the passcode is asked for (and remembered) once, not four times.
+    const profileRes = await authedFetch("/api/profile", { cache: "no-store" });
+    if (!profileRes) {
+      if (!loaded) showSignIn();
+      return;
+    }
+    const [mealsRes, workoutsRes, weightsRes] = await Promise.all(
+      ["/api/meals", "/api/workouts", "/api/weights"].map((u) => authedFetch(u, { cache: "no-store" })),
+    );
+    if (!mealsRes?.ok) throw new Error(`HTTP ${mealsRes?.status ?? 401}`);
     meals = (await mealsRes.json()).meals;
     if (profileRes.ok) ({ profile, targets, options } = await profileRes.json());
-    if (workoutsRes.ok) workouts = (await workoutsRes.json()).workouts;
-    if (weightsRes.ok) weights = (await weightsRes.json()).weights;
+    if (workoutsRes?.ok) workouts = (await workoutsRes.json()).workouts;
+    if (weightsRes?.ok) weights = (await weightsRes.json()).weights;
     loaded = true;
     render();
   } catch (e) {
     if (!loaded) app.innerHTML = emptyState("😵", `Couldn't load meals (${esc(e.message)}).`);
   }
+}
+
+function showSignIn() {
+  app.innerHTML = `${emptyState("🔒", "Enter your passcode to see your log.")}
+    <p class="signin"><button class="btn-primary" type="button" id="signin">Enter passcode</button></p>`;
+  document.getElementById("signin").addEventListener("click", () => load());
+}
+
+/** Forget this device's passcode so someone else can sign in. */
+function signOut() {
+  store.set("passcode", "");
+  meals = [];
+  workouts = [];
+  weights = [];
+  profile = targets = null;
+  loaded = false;
+  location.hash = "#/";
+  load();
 }
 
 // ---- units ----
@@ -189,7 +212,7 @@ function confirmDialog({ title, body, confirm = "Delete" }) {
   });
 }
 
-function passcodeDialog(message = "Enter your site passcode. You'll only be asked once on this device.") {
+function passcodeDialog(message = "Enter your passcode. You'll only be asked once on this device.") {
   return new Promise((resolve) => {
     modal.innerHTML = `<form method="dialog" class="modal-inner">
       <div class="modal-icon key">${icon("target")}</div>
@@ -955,6 +978,7 @@ function goalsView() {
 
       <p class="form-msg" id="form-msg" role="status"></p>
       <button class="save" type="submit">${icon("check")} Save goals</button>
+      <p class="signin"><button class="btn-secondary" type="button" id="signout">Sign out on this device</button></p>
     </form>`;
 
   const form = document.getElementById("goals");
@@ -968,6 +992,7 @@ function goalsView() {
     document.getElementById("preview").innerHTML = goalsPreview(draft);
   });
   form.addEventListener("submit", saveGoals);
+  document.getElementById("signout").addEventListener("click", signOut);
 }
 
 async function saveGoals(e) {
@@ -1145,7 +1170,7 @@ window.addEventListener("hashchange", () => {
 // Meals and workouts get added from Claude, so refresh when the app comes back to the foreground
 // (but don't wipe a half-filled goals form).
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && route().view !== "goals" && !modal.open) load();
+  if (document.visibilityState === "visible" && route().view !== "goals" && !modal.open) load({ quiet: true });
 });
 
 const TABS = {
