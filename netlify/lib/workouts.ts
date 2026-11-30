@@ -44,6 +44,7 @@ const workouts = collection<WorkoutInput, Workout>("workouts", (w) => ({
 
 export const listWorkouts = workouts.list;
 export const getWorkout = workouts.get;
+export const firstWorkoutDate = workouts.firstDate;
 export const createWorkout = workouts.create;
 export const updateWorkout = workouts.update;
 export const deleteWorkout = workouts.remove;

@@ -38,6 +38,12 @@ export function collection<In extends { date: string; time?: string }, Out exten
         );
     },
 
+    /** The date of the earliest record, from the key list alone. */
+    async firstDate(): Promise<string | undefined> {
+      const { blobs } = await store().list();
+      return blobs.map((b) => b.key.slice(0, 10)).sort()[0];
+    },
+
     async get(id: string): Promise<Out | null> {
       const key = await findKey(id);
       return key ? ((await store().get(key, { type: "json" })) as Out | null) : null;

@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { weekBudget } from "../../public/budget.js";
+import { firstDate, weekBudget } from "../../public/budget.js";
 import { sentFields } from "./crud.ts";
 import { computeTargets, getProfile } from "./goals.ts";
 import {
@@ -8,19 +8,21 @@ import {
   MealPatchSchema,
   createMeal,
   deleteMeal,
+  firstMealDate,
   getMeal,
   listMeals,
   updateMeal,
   type Meal,
   type Totals,
 } from "./meals.ts";
-import { WeightInputSchema, createWeight, deleteWeight, listWeights } from "./weights.ts";
+import { WeightInputSchema, createWeight, deleteWeight, firstWeightDate, listWeights } from "./weights.ts";
 import {
   WORKOUT_TYPES,
   WorkoutInputSchema,
   WorkoutPatchSchema,
   createWorkout,
   deleteWorkout,
+  firstWorkoutDate,
   listWorkouts,
   updateWorkout,
   type Workout,
@@ -181,7 +183,14 @@ async function progress(date: string): Promise<string> {
   const startDow = profile.week_start === "sunday" ? 0 : 1;
   const weekStart = shiftDay(date, -((new Date(date + "T12:00:00Z").getUTCDay() - startDow + 7) % 7));
   const weekEnd = shiftDay(weekStart, 6);
-  const [meals, workouts] = await Promise.all([listMeals(weekStart, weekEnd), listWorkouts(weekStart, weekEnd)]);
+  const [meals, workouts, ...firsts] = await Promise.all([
+    listMeals(weekStart, weekEnd),
+    listWorkouts(weekStart, weekEnd),
+    firstMealDate(),
+    firstWorkoutDate(),
+    firstWeightDate(),
+  ]);
+  const started = firstDate(...firsts);
 
   const sum = (list: Meal[], k: keyof Totals) => Math.round(list.reduce((a, m) => a + m.totals[k], 0));
   const day = meals.filter((m) => m.date === date);
@@ -191,11 +200,15 @@ async function progress(date: string): Promise<string> {
   // Workouts up to and including this day add a share of their burn to the week.
   const burned = workouts.filter((w) => w.date <= date).reduce((a, w) => a + w.calories_burned, 0);
   const daysLeft = Math.round((Date.parse(weekEnd) - Date.parse(date)) / 86400000) + 1;
+  // Days of the week before tracking started (and before this day) don't count toward the week.
+  const untracked = started ? Array.from({ length: 7 - daysLeft }, (_, i) => shiftDay(weekStart, i)).filter((d) => d < started).length : 0;
   const budget = weekBudget({
     weekly: targets.weekly_calories,
+    daily: targets.daily_calories,
     burned,
     eatenBefore: sum(meals.filter((m) => m.date < date), "calories"),
     daysLeft,
+    untracked,
   });
   const adjusted = Math.round(budget.adjusted);
   const dayEaten = sum(day, "calories");

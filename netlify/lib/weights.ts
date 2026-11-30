@@ -34,6 +34,7 @@ async function syncProfileWeight(): Promise<void> {
 
 export const listWeights = weights.list;
 export const getWeight = weights.get;
+export const firstWeightDate = weights.firstDate;
 
 export async function createWeight(input: WeightInput): Promise<Weight> {
   const w = await weights.create(input);

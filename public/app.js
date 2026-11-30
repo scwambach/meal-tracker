@@ -1,4 +1,4 @@
-import { weekBudget } from "./budget.js";
+import { firstDate, weekBudget } from "./budget.js";
 import { initChat } from "./chat.js";
 
 const ICONS = {
@@ -390,11 +390,14 @@ function weekStats(date, days) {
   const total = eaten.reduce((a, b) => a + b, 0);
   // Workouts up to and including this day add a share of their burn to the week.
   const burned = workouts.filter((w) => week.includes(w.date) && w.date <= date).reduce((a, w) => a + w.calories_burned, 0);
+  const started = firstDate(...[meals, workouts, weights].map((list) => list.reduce((min, x) => (min && min < x.date ? min : x.date), "")));
   const { earned, goal, adjusted } = weekBudget({
     weekly: targets?.weekly_calories ?? 0,
+    daily: targets?.daily_calories ?? 0,
     burned,
     eatenBefore: week.reduce((a, d, i) => a + (d < date ? eaten[i] : 0), 0),
     daysLeft: week.filter((d) => d >= date).length,
+    untracked: started ? week.filter((d) => d < date && d < started).length : 0,
   });
   return { week, eaten, total, goal, earned, adjusted: targets ? adjusted : 0 };
 }

@@ -66,6 +66,7 @@ const meals = collection<MealInput, Meal>("meals", (m) => ({ ...m, totals: compu
 
 export const listMeals = meals.list;
 export const getMeal = meals.get;
+export const firstMealDate = meals.firstDate;
 export const createMeal = meals.create;
 export const updateMeal = meals.update;
 export const deleteMeal = meals.remove;
