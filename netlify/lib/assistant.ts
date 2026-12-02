@@ -87,18 +87,22 @@ function resultText(result: Awaited<ReturnType<Client["callTool"]>>): string {
  * The newest user message with something new in it (text or photos), skipping turns that only
  * carry tool results, so a turn that spans several requests stays on one model.
  */
-function latestUserInput(history: Anthropic.Beta.BetaMessageParam[]) {
+function latestUserMessage(history: Anthropic.Beta.BetaMessageParam[]): Anthropic.Beta.BetaMessageParam | undefined {
   for (let i = history.length - 1; i >= 0; i--) {
     const m = history[i];
-    if (m.role !== "user") continue;
-    const blocks = typeof m.content === "string" ? [{ type: "text" as const, text: m.content }] : m.content;
-    if (blocks.every((b) => b.type === "tool_result")) continue;
-    return {
-      text: blocks.map((b) => (b.type === "text" ? b.text : "")).join("\n"),
-      hasImage: blocks.some((b) => b.type === "image" || b.type === "document"),
-    };
+    if (m.role === "user" && (typeof m.content === "string" || !m.content.every((b) => b.type === "tool_result"))) return m;
   }
-  return { text: "", hasImage: false };
+  return undefined;
+}
+
+function latestUserInput(history: Anthropic.Beta.BetaMessageParam[]) {
+  const m = latestUserMessage(history);
+  if (!m) return { text: "", hasImage: false };
+  const blocks = typeof m.content === "string" ? [{ type: "text" as const, text: m.content }] : m.content;
+  return {
+    text: blocks.map((b) => (b.type === "text" ? b.text : "")).join("\n"),
+    hasImage: blocks.some((b) => b.type === "image" || b.type === "document"),
+  };
 }
 
 function logUsage(model: ChatModel, webSearch: boolean, response: Anthropic.Beta.BetaMessage) {
@@ -139,16 +143,18 @@ export async function chat(history: Anthropic.Beta.BetaMessageParam[]): Promise<
   const now = nowLocal();
   const weekday = new Date(`${now.date}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" });
   const diet = currentUser()?.dietNote;
-  // Changes every request, so it goes after the cached system prompt and tools.
-  const today = [
-    `Right now it is ${weekday} ${now.date}, ${now.time} (${TIMEZONE}).`,
-    diet && `About this user's diet: ${diet}`,
-    `Today so far:\n${await progress(now.date)}`,
-  ]
-    .filter(Boolean)
-    .join("\n\n");
 
+  // The top-level system prompt and tools must stay byte-identical for the whole conversation:
+  // each thinking block is bound to them, and the API rejects replayed blocks if they change.
+  // So the parts that change (the time, today's totals) go in a role "system" message appended
+  // after each new user message. The app keeps it in the history, which stays append-only.
   const out: Anthropic.Beta.BetaMessageParam[] = [];
+  if (history.at(-1) === latestUserMessage(history)) {
+    out.push({
+      role: "system",
+      content: `Right now it is ${weekday} ${now.date}, ${now.time} (${TIMEZONE}).\n\nToday so far:\n${await progress(now.date)}`,
+    });
+  }
   let changed = false;
 
   try {
@@ -158,12 +164,19 @@ export async function chat(history: Anthropic.Beta.BetaMessageParam[]): Promise<
       const response = await anthropic.beta.messages.create({
         model,
         max_tokens: 16000,
-        ...(settings.fallback && { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }),
+        betas: [
+          "thinking-binding-controls-2026-08-01",
+          ...(settings.fallback ? ["server-side-fallback-2026-07-01"] : []),
+        ],
+        ...(settings.fallback && { fallbacks: "default" as const }),
+        // Safety net: if a replayed thinking block doesn't match (an older chat, a changed diet
+        // note), drop it instead of failing the request.
+        thinking: { type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } },
         output_config: { effort: settings.effort },
         system: [
           // The breakpoint here caches the tools and this prompt together; both are identical on every request.
           { type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } },
-          { type: "text", text: today },
+          ...(diet ? [{ type: "text" as const, text: `About this user's diet: ${diet}` }] : []),
         ],
         tools: defs,
         messages: [...history, ...out],

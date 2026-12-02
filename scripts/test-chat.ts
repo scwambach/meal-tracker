@@ -73,8 +73,9 @@ if (args.includes("--live")) {
 
   type Msg = Parameters<typeof chat>[0][number];
   /** Sends one message and follows the turn to the end (the app calls again while done is false). */
-  async function send(content: Msg["content"]) {
-    const history: Msg[] = [{ role: "user", content }];
+  /** Pass `history` to continue a conversation; it's appended to, like the app does. */
+  async function send(content: Msg["content"], history: Msg[] = []) {
+    history.push({ role: "user", content });
     for (let round = 0; round < 4; round++) {
       const r = await chat(history);
       history.push(...r.messages);
@@ -97,6 +98,17 @@ if (args.includes("--live")) {
       const simple = await send("had a banana");
       check("simple log uses Haiku and logs it", simple.model === HAIKU && simple.changed, simple.model);
       console.log(`      reply: ${simple.text}\n`);
+
+      // Follow-ups replay the earlier turns (with their thinking blocks); this is what broke when
+      // the system prompt changed between messages.
+      const convo: Msg[] = [];
+      await send("had 2 slices of keto bread with butter", convo);
+      const followUp = await send("the keto bread is 35 cal a slice", convo);
+      check("follow-up in the same chat works", followUp.text.length > 0, followUp.model);
+      console.log(`      reply: ${followUp.text}\n`);
+      const third = await send("how much do I have left today?", convo);
+      check("third message, switching to Sonnet, works", third.model === SONNET && third.text.length > 0, third.model);
+      console.log(`      reply: ${third.text}\n`);
 
       const question = await send("should I have the salmon or the tacos for dinner?");
       check("planning question uses Sonnet without search", question.model === SONNET && !question.webSearch, question.model);

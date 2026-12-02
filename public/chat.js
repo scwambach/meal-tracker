@@ -115,6 +115,7 @@ export function initChat({ authedFetch, toast, onChanged, icon, esc }) {
 
     const parts = [];
     for (const m of messages) {
+      if (m.role === "system") continue; // context the server adds for Claude (the time, today's totals)
       const bs = blocks(m);
       if (m.role === "user") {
         const images = bs.filter((b) => b.type === "image");
