@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { Config } from "@netlify/functions";
-import { chat } from "../lib/assistant.ts";
+import { RefusalError, chat } from "../lib/assistant.ts";
 import { json, readBody, signedIn } from "../lib/http.ts";
 
 // POST /api/chat with { messages } (the conversation so far, in Messages API format).
@@ -20,6 +20,7 @@ export default signedIn(async (req: Request) => {
   try {
     return json(await chat(messages as Anthropic.Beta.BetaMessageParam[]));
   } catch (err) {
+    if (err instanceof RefusalError) return json({ error: "Claude can't help with that one. Try asking another way." }, 422);
     console.error(err);
     if (err instanceof Anthropic.RateLimitError) return json({ error: "Claude is busy right now. Try again in a moment." }, 429);
     if (err instanceof Anthropic.AuthenticationError) return json({ error: "The Anthropic API key was rejected." }, 502);

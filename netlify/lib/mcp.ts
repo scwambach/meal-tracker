@@ -175,7 +175,7 @@ const shiftDay = (date: string, by: number) =>
   new Date(Date.parse(date + "T12:00:00Z") + by * 86400000).toISOString().slice(0, 10);
 
 /** Calories/macros left for the day and week containing `date`, or a note that no goals are set. */
-async function progress(date: string): Promise<string> {
+export async function progress(date: string): Promise<string> {
   const profile = await getProfile();
   if (!profile) return "No calorie goals set yet; the user can set them on the website's Goals tab.";
   const targets = computeTargets(profile);

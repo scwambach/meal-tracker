@@ -1187,6 +1187,5 @@ document.querySelectorAll(".tab").forEach((tab) => {
   const [ic, label] = TABS[tab.dataset.tab];
   tab.innerHTML = `${icon(ic)}${label}`;
 });
-// Ask Claude is switched off for now; uncomment to bring the button back.
-// initChat({ authedFetch, toast, onChanged: () => load(), icon, esc });
+initChat({ authedFetch, toast, onChanged: () => load(), icon, esc });
 load();

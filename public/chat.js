@@ -2,7 +2,8 @@
 // claude.ai connector. The conversation is kept in Messages API format and only ever appended to.
 
 const STORE_KEY = "chat";
-const IDLE_RESET_MS = 3 * 60 * 60 * 1000; // start fresh after 3 idle hours
+const IDLE_RESET_MS = 3 * 60 * 60 * 1000; // start fresh after 3 idle hours, and every new day
+const localDay = (t) => new Date(t).toDateString();
 const MAX_IMAGE_EDGE = 1568; // larger images are downscaled by the API anyway
 const MAX_IMAGES = 4;
 
@@ -40,7 +41,9 @@ export function initChat({ authedFetch, toast, onChanged, icon, esc }) {
 
   try {
     const saved = JSON.parse(sessionStorage.getItem(STORE_KEY) || "null");
-    if (saved && Date.now() - saved.lastActive < IDLE_RESET_MS) ({ messages, lastActive } = saved);
+    // Only today's conversation is kept (the server adds a summary of what's logged), so requests stay small.
+    if (saved && Date.now() - saved.lastActive < IDLE_RESET_MS && localDay(saved.lastActive) === localDay(Date.now()))
+      ({ messages, lastActive } = saved);
   } catch {}
 
   const save = () => {
@@ -282,7 +285,7 @@ export function initChat({ authedFetch, toast, onChanged, icon, esc }) {
   });
 
   fab.addEventListener("click", () => {
-    if (messages.length && Date.now() - lastActive > IDLE_RESET_MS) messages = [];
+    if (messages.length && (Date.now() - lastActive > IDLE_RESET_MS || localDay(lastActive) !== localDay(Date.now()))) messages = [];
     renderLog();
     renderAttach();
     dialog.showModal();

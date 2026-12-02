@@ -36,7 +36,8 @@ Your resting burn is estimated with the Mifflin–St Jeor equation, then multipl
 - `netlify/lib/goals.ts` holds the profile schema and goal math.
 - `netlify/lib/users.ts` lists the two people and scopes storage to whoever is signed in. The first person uses the original store names (`meals`, `settings`, ...); the second person's stores end in `-user2`.
 - `netlify/functions/mcp.mts` is the MCP server Claude connects to, and `netlify/lib/mcp.ts` holds its tools. They read and write storage directly rather than going through the API.
-- `netlify/functions/chat.mts` (`POST /api/chat`, needs `SITE_PASSCODE`) and `netlify/lib/assistant.ts` power Ask Claude. They call the Claude API (Claude Opus 5.5) with the MCP tools connected in-process, so the app and the connector behave the same. Each request runs at most about 40 seconds of the turn, and the app calls again to continue if needed. `public/chat.js` is the chat UI; the conversation lives only in the browser tab.
+- `netlify/functions/chat.mts` (`POST /api/chat`, needs a passcode) and `netlify/lib/assistant.ts` power Ask Claude. They call the Claude API with the MCP tools connected in-process, so the app and the connector behave the same. Each request runs at most about 40 seconds of the turn, and the app calls again to continue if needed. `public/chat.js` is the chat UI; the conversation lives only in the browser tab and starts fresh each day (the server adds a summary of what's logged today instead).
+- `netlify/lib/route.ts` picks the model for each message: **Claude Haiku 5.5** for plain logging ("had a banana", "make that 2 servings"), **Claude Sonnet 5.5** for photos, questions, planning and restaurant meals. Messages naming a restaurant, brand or packaged food (Chipotle, Amy's, Trader Joe's, "frozen"…) go to Sonnet **with web search**, to look up real nutrition facts; search is left off otherwise because offering it adds ~6,000 tokens to a request. Edit the `NEEDS_THINKING` and `NEEDS_SEARCH` lists to tune it. Every API call writes a `chat_usage` line to the function logs (Netlify → Logs → Functions → chat) with the model, tokens, cache hits and an estimated cost.
 - `public/budget.js` holds the weekly budget math (including the 25% of workout burn added back), shared by the app and the MCP tools.
 
 ## Deploy
@@ -47,9 +48,18 @@ Your resting burn is estimated with the Mifflin–St Jeor equation, then multipl
    - `SITE_PASSCODE`: the first person's passcode, typed once per device.
    - `MCP_AUTH_TOKEN`: another long random string, for the first person's Claude connector. The MCP endpoint refuses every request until it's set.
    - `USER2_PASSCODE` and `USER2_MCP_TOKEN`: the same two values for the second person. Their passcode must differ from the first person's. Leave these unset for a single-person site.
+   - `DIET_NOTE` and `USER2_DIET_NOTE` (optional): a line about how each person eats, for Ask Claude. The first person defaults to "Leans plant-based."; the second has none unless set.
    - `ANTHROPIC_API_KEY`: an API key from https://console.anthropic.com, for Ask Claude. API usage is billed by Anthropic separately from a Claude subscription. Without it, everything else works and Ask Claude says it isn't set up.
    - `TIMEZONE`: your IANA time zone, e.g. `America/Chicago`. Netlify runs in UTC, so without this Claude's "today" rolls over at the wrong time.
 3. In Claude, each person adds a custom connector with their own URL: `https://<your-site>.netlify.app/mcp/<MCP_AUTH_TOKEN>` for the first person, `/mcp/<USER2_MCP_TOKEN>` for the second. Clients that can send headers can instead use `/mcp` with `Authorization: Bearer <token>`.
+
+## Tests
+
+```bash
+npm test
+```
+
+checks the model routing for free. `ANTHROPIC_API_KEY=... npm run test:live` also sends a simple log, a planning question and (with `-- --photo food.jpg`) a photo to the real API, checks which model answered, and prints the replies and costs. It costs a few cents and uses a throwaway test user in local storage.
 
 ## Local development
 
