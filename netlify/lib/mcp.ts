@@ -48,15 +48,22 @@ there is no food or exercise database.
 
 MEALS: when the user shares a photo or description of food:
 
-1. Identify each distinct food and drink, estimate its portion (grams, cups, pieces, etc.),
-   and estimate calories, protein, carbs, fat (and fiber when meaningful) from your own knowledge.
-2. If anything that materially changes the estimate is unclear, ASK before logging. Typical
+1. Identify each distinct food and drink and estimate its portion (grams, cups, pieces, etc.).
+   Every food and drink is its own item: spreads, butter, oils, sauces, dressings, toppings,
+   sides and drinks each get their own line, even when the meal's title names them together.
+   "Keto bread with butter" is the title; "Keto bread" and "Butter" are two items.
+2. Call find_foods with every food you identified to see how the user logged it before. When a
+   past entry matches, reuse its name and its numbers, scaled to this portion, so the same food
+   is always logged the same way. Otherwise estimate calories, protein, carbs, fat (and fiber
+   when meaningful) from your own knowledge. Anything the user tells you about a food
+   ("35 cal a slice") overrides both.
+3. If anything that materially changes the estimate is unclear, ASK before logging. Typical
    questions: what a dish or item actually is, portion size or how much was eaten, cooking
    method or added oil/butter, sauces and dressings, what's in a drink, whether something
    was shared or left over. Ask only what matters, and batch your questions in one message.
-3. Once you have enough to go on, call log_meal. Record anything you assumed in
+4. Once you have enough to go on, call log_meal. Record anything you assumed in
    "assumptions" and set "confidence" honestly.
-4. After logging, briefly tell the user the estimated totals and how many calories they have
+5. After logging, briefly tell the user the estimated totals and how many calories they have
    left today and this week (log_meal returns this when goals are set).
 
 WORKOUTS: when the user tells you about exercise they did:
@@ -144,6 +151,40 @@ const summarizeWorkout = (w: Workout) =>
   `${w.title} (${w.type}, ${w.date}${w.time ? " " + w.time : ""}) — ${w.duration_min} min, ${w.intensity}` +
   `${w.distance ? `, ${w.distance}` : ""}, ~${w.calories_burned} kcal burned [id ${w.id}]`;
 
+/** Lowercase words without punctuation or a plural "s", for loose name matching. */
+const words = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/['’]/g, "")
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length > 1)
+    .map((w) => (w.length > 3 && w.endsWith("s") ? w.slice(0, -1) : w));
+
+/**
+ * Past items whose names contain every word of `query`, one line per distinct name (its most
+ * recent entry, which `meals` lists first), with how often it was logged.
+ */
+function findFood(meals: Meal[], query: string): string {
+  const want = words(query);
+  const found = new Map<string, { item: Meal["items"][number]; date: string; count: number }>();
+  for (const m of meals) {
+    for (const item of m.items) {
+      const have = words(item.name);
+      if (!want.length || !want.every((w) => have.some((h) => h.includes(w)))) continue;
+      const key = have.join(" ");
+      const seen = found.get(key);
+      if (seen) seen.count++;
+      else found.set(key, { item, date: m.date, count: 1 });
+    }
+  }
+  if (!found.size) return `"${query}": not logged before.`;
+  const lines = [...found.values()].slice(0, 6).map(({ item: i, date, count }) =>
+    `- ${i.name}${i.portion ? ` (${i.portion})` : ""}: ${Math.round(i.calories)} kcal, P ${i.protein_g}g · C ${i.carbs_g}g · ` +
+      `F ${i.fat_g}g${i.fiber_g !== undefined ? ` · fiber ${i.fiber_g}g` : ""} — last ${date}, logged ${count}×`,
+  );
+  return `"${query}":\n${lines.join("\n")}`;
+}
+
 const summarize = (m: Meal) =>
   `${m.title} (${m.meal_type}, ${m.date}${m.time ? " " + m.time : ""}) — ${m.totals.calories} kcal, ` +
   `P ${m.totals.protein_g}g · C ${m.totals.carbs_g}g · F ${m.totals.fat_g}g [id ${m.id}]`;
@@ -224,8 +265,12 @@ export async function progress(date: string): Promise<string> {
   ].join("\n");
 }
 
-export function createServer(): McpServer {
-  const server = new McpServer({ name: "meal-tracker", version: "2.0.0" }, { instructions: INSTRUCTIONS });
+/** `userInstructions`: the user's own instructions from the Goals page, for clients that read server instructions. */
+export function createServer(userInstructions?: string): McpServer {
+  const instructions = userInstructions?.trim()
+    ? `${INSTRUCTIONS}\n\nTHE USER'S OWN INSTRUCTIONS (follow these; they override the defaults above):\n${userInstructions.trim()}`
+    : INSTRUCTIONS;
+  const server = new McpServer({ name: "meal-tracker", version: "2.0.0" }, { instructions });
 
   server.registerTool(
     "log_meal",
@@ -248,6 +293,25 @@ export function createServer(): McpServer {
         }),
       );
       return text(`Logged: ${summarize(meal)}\n\n${await progress(meal.date)}`);
+    },
+  );
+
+  server.registerTool(
+    "find_foods",
+    {
+      title: "Find foods logged before",
+      description:
+        "Look up how the user logged foods in the past (last 120 days): each matching item's name, " +
+        "portion, calories and macros, most recent first. Call it with every food in a meal before " +
+        "estimating, and reuse what you find so the same food is logged consistently.",
+      inputSchema: {
+        foods: z.array(z.string()).min(1).max(12).describe("Food names to look up, e.g. ['keto bread', 'country crock butter']"),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ foods }) => {
+      const meals = await listMeals(shiftDay(nowLocal().date, -120));
+      return text(foods.map((query) => findFood(meals, query)).join("\n\n"));
     },
   );
 

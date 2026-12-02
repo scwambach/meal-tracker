@@ -19,6 +19,7 @@ const TOOL_LABELS = {
   list_meals: "Checked your meals",
   get_meal: "Looked at a meal",
   get_progress: "Checked what's left",
+  find_foods: "Checked how you logged it before",
   get_my_stats: "Checked your stats",
   list_workouts: "Checked your workouts",
   list_weights: "Checked your weigh-ins",

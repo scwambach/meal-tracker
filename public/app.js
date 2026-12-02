@@ -118,6 +118,8 @@ let weights = [];
 let profile = null;
 let targets = null;
 let options = null;
+let instructions = ""; // the user's own instructions for Claude
+let instructionsDraft = null; // unsaved edits, kept across Goals re-renders
 let loaded = false;
 
 const byDay = () => {
@@ -150,7 +152,7 @@ async function load({ quiet = false } = {}) {
     );
     if (!mealsRes?.ok) throw new Error(`HTTP ${mealsRes?.status ?? 401}`);
     meals = (await mealsRes.json()).meals;
-    if (profileRes.ok) ({ profile, targets, options } = await profileRes.json());
+    if (profileRes.ok) ({ profile, targets, options, instructions = "" } = await profileRes.json());
     if (workoutsRes?.ok) workouts = (await workoutsRes.json()).workouts;
     if (weightsRes?.ok) weights = (await weightsRes.json()).weights;
     loaded = true;
@@ -981,8 +983,16 @@ function goalsView() {
 
       <p class="form-msg" id="form-msg" role="status"></p>
       <button class="save" type="submit">${icon("check")} Save goals</button>
-      <p class="signin"><button class="btn-secondary" type="button" id="signout">Sign out on this device</button></p>
-    </form>`;
+    </form>
+
+    <form class="goals" id="instructions-form" novalidate>
+      <div class="section-title">Claude instructions</div>
+      <label class="field card form-card"><span>How Claude should log for you. Ask Claude and your Claude connector both follow these.</span>
+        <textarea name="instructions" rows="7" maxlength="4000" placeholder="e.g. List each food separately. My keto bread is 35 cal a slice. I lean plant-based.">${esc(instructionsDraft ?? instructions)}</textarea></label>
+      <p class="form-msg" id="instructions-msg" role="status"></p>
+      <button class="save" type="submit">${icon("check")} Save instructions</button>
+    </form>
+    <p class="signin"><button class="btn-secondary" type="button" id="signout">Sign out on this device</button></p>`;
 
   const form = document.getElementById("goals");
   form.addEventListener("input", (e) => {
@@ -995,7 +1005,35 @@ function goalsView() {
     document.getElementById("preview").innerHTML = goalsPreview(draft);
   });
   form.addEventListener("submit", saveGoals);
+  const instructionsForm = document.getElementById("instructions-form");
+  instructionsForm.addEventListener("input", (e) => (instructionsDraft = e.target.value));
+  instructionsForm.addEventListener("submit", saveInstructions);
   document.getElementById("signout").addEventListener("click", signOut);
+}
+
+async function saveInstructions(e) {
+  e.preventDefault();
+  const form = e.currentTarget;
+  const msg = document.getElementById("instructions-msg");
+  const btn = form.querySelector(".save");
+  btn.disabled = true;
+  try {
+    const res = await authedFetch("/api/profile/instructions", {
+      method: "PUT",
+      body: JSON.stringify({ instructions: new FormData(form).get("instructions") ?? "" }),
+    });
+    if (!res) throw new Error("Enter your passcode to save.");
+    if (!res.ok) throw new Error(`Couldn't save (HTTP ${res.status}).`);
+    ({ instructions } = await res.json());
+    instructionsDraft = null;
+    msg.textContent = "Saved. Claude uses these from your next message.";
+    msg.className = "form-msg ok";
+  } catch (err) {
+    msg.textContent = err.message;
+    msg.className = "form-msg err";
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 async function saveGoals(e) {

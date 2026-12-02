@@ -3,6 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { INSTRUCTIONS, TIMEZONE, createServer, nowLocal, progress } from "./mcp.ts";
 import { HAIKU, SONNET, pickModel, type ChatModel } from "./route.ts";
+import { getInstructions } from "./goals.ts";
 import { currentUser } from "./users.ts";
 
 // The in-app assistant: Claude, connected in-process to the same MCP tools the claude.ai
@@ -142,7 +143,7 @@ export async function chat(history: Anthropic.Beta.BetaMessageParam[]): Promise<
   const { client, server, defs } = await connectTools(webSearch);
   const now = nowLocal();
   const weekday = new Date(`${now.date}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" });
-  const diet = currentUser()?.dietNote;
+  const userInstructions = (await getInstructions()).trim();
 
   // The top-level system prompt and tools must stay byte-identical for the whole conversation:
   // each thinking block is bound to them, and the API rejects replayed blocks if they change.
@@ -169,14 +170,17 @@ export async function chat(history: Anthropic.Beta.BetaMessageParam[]): Promise<
           ...(settings.fallback ? ["server-side-fallback-2026-07-01"] : []),
         ],
         ...(settings.fallback && { fallbacks: "default" as const }),
-        // Safety net: if a replayed thinking block doesn't match (an older chat, a changed diet
-        // note), drop it instead of failing the request.
+        // Safety net: if a replayed thinking block doesn't match (an older chat, edited
+        // instructions), drop it instead of failing the request.
         thinking: { type: "adaptive", block_binding: { prefix_mismatch_behavior: "drop_block" } },
         output_config: { effort: settings.effort },
         system: [
           // The breakpoint here caches the tools and this prompt together; both are identical on every request.
           { type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } },
-          ...(diet ? [{ type: "text" as const, text: `About this user's diet: ${diet}` }] : []),
+          // The user's own instructions (Goals page). Stays the same through a chat unless they edit it.
+          ...(userInstructions
+            ? [{ type: "text" as const, text: `THE USER'S OWN INSTRUCTIONS (follow these; they override the defaults above):\n${userInstructions}` }]
+            : []),
         ],
         tools: defs,
         messages: [...history, ...out],

@@ -67,13 +67,18 @@ if (args.includes("--live")) {
   ).toString("base64");
 
   const { chat } = await import("../netlify/lib/assistant.ts");
-  const { saveProfile } = await import("../netlify/lib/goals.ts");
+  const { saveProfile, saveInstructions, getInstructions } = await import("../netlify/lib/goals.ts");
+  const { createMeal, listMeals } = await import("../netlify/lib/meals.ts");
   const { withUser } = await import("../netlify/lib/users.ts");
   const user = { id: "livetest", dietNote: "Leans plant-based." };
+  const { nowLocal } = await import("../netlify/lib/mcp.ts");
+  const shift = (days: number) => new Date(Date.parse(nowLocal().date + "T12:00:00Z") + days * 864e5).toISOString().slice(0, 10);
 
   type Msg = Parameters<typeof chat>[0][number];
-  /** Sends one message and follows the turn to the end (the app calls again while done is false). */
-  /** Pass `history` to continue a conversation; it's appended to, like the app does. */
+  /**
+   * Sends one message and follows the turn to the end (the app calls again while done is false).
+   * Pass `history` to continue a conversation; it's appended to, like the app does.
+   */
   async function send(content: Msg["content"], history: Msg[] = []) {
     history.push({ role: "user", content });
     for (let round = 0; round < 4; round++) {
@@ -99,16 +104,44 @@ if (args.includes("--live")) {
       check("simple log uses Haiku and logs it", simple.model === HAIKU && simple.changed, simple.model);
       console.log(`      reply: ${simple.text}\n`);
 
-      // Follow-ups replay the earlier turns (with their thinking blocks); this is what broke when
-      // the system prompt changed between messages.
+      // Instructions default to the diet note until saved.
+      check("instructions default to the diet note", (await getInstructions()) === "Leans plant-based.");
+
+      // History like the real log: keto bread at 40/slice, Country Crock at 100/tbsp.
+      const past = shift(-3);
+      await createMeal({ date: past, time: "08:00", meal_type: "breakfast", title: "Keto toast with plant butter", confidence: "high", assumptions: [],
+        items: [
+          { name: "Keto bread, toasted", portion: "2 slices", calories: 80, protein_g: 10, carbs_g: 12, fat_g: 2, fiber_g: 10 },
+          { name: "Country Crock Plant Butter", portion: "1 tbsp", calories: 100, protein_g: 0, carbs_g: 0, fat_g: 11 },
+        ] });
+
+      // Itemizing, reusing past numbers, then a correction in the same chat (follow-ups replay
+      // earlier turns with their thinking blocks).
       const convo: Msg[] = [];
-      await send("had 2 slices of keto bread with butter", convo);
-      const followUp = await send("the keto bread is 35 cal a slice", convo);
-      check("follow-up in the same chat works", followUp.text.length > 0, followUp.model);
-      console.log(`      reply: ${followUp.text}\n`);
+      const toast = await send("had 2 slices of keto bread with 1 tbsp country crock butter for breakfast", convo);
+      console.log(`      reply: ${toast.text}\n`);
+      const today = shift(0);
+      let [logged] = (await listMeals(today, today)).filter((m) => /keto/i.test(JSON.stringify(m)));
+      const bread = () => logged?.items.find((i) => /bread/i.test(i.name));
+      const butter = () => logged?.items.find((i) => /butter|crock/i.test(i.name) && !/bread/i.test(i.name));
+      check("bread and butter logged as separate items", !!bread() && !!butter(), logged ? logged.items.map((i) => `${i.name}: ${i.calories}`).join("; ") : "nothing logged");
+      check("numbers reused from history (80 + 100)", bread()?.calories === 80 && butter()?.calories === 100, `${bread()?.calories} + ${butter()?.calories}`);
+
+      const fix = await send("the keto bread is 35 cal a slice", convo);
+      console.log(`      reply: ${fix.text}\n`);
+      const todays = (await listMeals(today, today)).filter((m) => /keto/i.test(JSON.stringify(m)));
+      logged = todays[0];
+      check("correction updates the same meal", todays.length === 1, `${todays.length} keto meals today`);
+      check("only the bread changes (70), butter stays 100", bread()?.calories === 70 && butter()?.calories === 100, `${bread()?.calories} + ${butter()?.calories}`);
+
       const third = await send("how much do I have left today?", convo);
       check("third message, switching to Sonnet, works", third.model === SONNET && third.text.length > 0, third.model);
-      console.log(`      reply: ${third.text}\n`);
+
+      // The user's own instructions are followed.
+      await saveInstructions("Always call a banana a 'nana' in the item name.");
+      const nana = await send("had a banana");
+      const [nanaMeal] = (await listMeals(today, today)).filter((m) => /nana/i.test(JSON.stringify(m)) && !/keto/i.test(JSON.stringify(m)));
+      check("saved instructions are followed", !!nanaMeal?.items.some((i) => /\bnana\b/i.test(i.name)), nanaMeal?.items.map((i) => i.name).join(", ") ?? nana.text);
 
       const question = await send("should I have the salmon or the tacos for dinner?");
       check("planning question uses Sonnet without search", question.model === SONNET && !question.webSearch, question.model);

@@ -1,6 +1,6 @@
 import { getStore } from "@netlify/blobs";
 import { z } from "zod";
-import { storeName } from "./users.ts";
+import { currentUser, storeName } from "./users.ts";
 
 export const ACTIVITY = {
   sedentary: { factor: 1.2, label: "Desk job, little exercise" },
@@ -81,4 +81,20 @@ export async function getProfile(): Promise<Profile | null> {
 
 export async function saveProfile(p: Profile): Promise<void> {
   await store().setJSON("profile", p);
+}
+
+/** Longest instructions text a user can save (about a page). */
+export const MAX_INSTRUCTIONS = 4000;
+
+/**
+ * The user's own instructions for Claude (their "agent file"), edited on the Goals page. Until
+ * they save some, it's their diet note from the environment, if any.
+ */
+export async function getInstructions(): Promise<string> {
+  const saved = (await store().get("instructions", { type: "text" })) as string | null;
+  return saved ?? currentUser()?.dietNote ?? "";
+}
+
+export async function saveInstructions(text: string): Promise<void> {
+  await store().set("instructions", text.trim().slice(0, MAX_INSTRUCTIONS));
 }

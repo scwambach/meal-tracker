@@ -297,6 +297,9 @@ dialog.sheet[open] { animation: up 0.24s cubic-bezier(0.2, 0.9, 0.3, 1); }
 .field input { width: 100%; min-width: 0; font: inherit; font-weight: 700; font-size: 1.1rem; color: var(--fg); background: var(--bg);
   border: 2px solid transparent; border-radius: 14px; padding: 11px 14px; outline: none; }
 .field input:focus { border-color: var(--brand); }
+.field textarea { width: 100%; min-width: 0; resize: vertical; font: inherit; font-weight: 600; font-size: 1rem; line-height: 1.4;
+  color: var(--fg); background: var(--bg); border: 2px solid transparent; border-radius: 14px; padding: 11px 14px; outline: none; }
+.field textarea:focus { border-color: var(--brand); }
 .pair { display: flex; align-items: center; gap: 8px; }
 .pair em { font-style: normal; font-weight: 700; color: var(--muted); }
 
@@ -312,6 +315,7 @@ dialog.sheet[open] { animation: up 0.24s cubic-bezier(0.2, 0.9, 0.3, 1); }
 
 .form-msg { min-height: 1.2em; margin: 16px 4px 0; font-weight: 700; font-size: 0.9rem; }
 .form-msg.err { color: var(--kcal); }
+.form-msg.ok { color: var(--brand); }
 .save { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin-top: 8px; padding: 16px;
   border-radius: 18px; color: #fff; font-weight: 800; font-size: 1.05rem;
   background: linear-gradient(135deg, #ff7a45, #ff3d8b 55%, #7b5cff); box-shadow: 0 10px 24px rgb(255 61 139 / 0.3); }
