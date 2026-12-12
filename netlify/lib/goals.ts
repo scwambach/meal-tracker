@@ -40,6 +40,10 @@ export type Targets = {
   carbs_g: number;
   fat_g: number;
   fiber_g: number;
+  /** Share (0–1) of banked calories this person gets to spend; see weekBudget in public/budget.js. */
+  bank_share: number;
+  /** First day (YYYY-MM-DD) bank_share applies, if it doesn't always. */
+  bank_share_from?: string;
   /** True when the requested pace would put intake under the safe minimum, so it was raised. */
   floored: boolean;
 };
@@ -69,6 +73,8 @@ export function computeTargets(p: Profile): Targets {
     carbs_g: Math.round(carbs),
     fat_g: Math.round(fat),
     fiber_g: Math.round((daily / 1000) * 14),
+    bank_share: currentUser()?.bankShare ?? 1,
+    bank_share_from: currentUser()?.bankShareFrom,
     floored: wanted < minimum,
   };
 }

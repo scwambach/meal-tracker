@@ -14,6 +14,10 @@ export type User = {
   apiToken?: string;
   /** A line about how this person eats, given to the in-app assistant (e.g. "Leans plant-based."). */
   dietNote?: string;
+  /** Share (0–1) of banked calories added to the day's adjusted budget. Defaults to all of them. */
+  bankShare?: number;
+  /** First day (YYYY-MM-DD) bankShare applies; before it, all banked calories count. */
+  bankShareFrom?: string;
 };
 
 export function users(): User[] {
@@ -25,6 +29,8 @@ export function users(): User[] {
       mcpToken: env.MCP_AUTH_TOKEN,
       apiToken: env.MEAL_API_TOKEN,
       dietNote: env.DIET_NOTE ?? "Leans plant-based.",
+      bankShare: 0.5,
+      bankShareFrom: "2026-12-13",
     },
     { id: "user2", passcode: env.USER2_PASSCODE, mcpToken: env.USER2_MCP_TOKEN, dietNote: env.USER2_DIET_NOTE },
   ];

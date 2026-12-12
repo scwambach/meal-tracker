@@ -1,4 +1,4 @@
-import { firstDate, weekBudget } from "./budget.js";
+import { bankShareOn, firstDate, weekBudget } from "./budget.js";
 import { initChat } from "./chat.js";
 
 const ICONS = {
@@ -400,6 +400,7 @@ function weekStats(date, days) {
     eatenBefore: week.reduce((a, d, i) => a + (d < date ? eaten[i] : 0), 0),
     daysLeft: week.filter((d) => d >= date).length,
     untracked: started ? week.filter((d) => d < date && d < started).length : 0,
+    bankShare: bankShareOn(targets, date),
   });
   return { week, eaten, total, goal, earned, adjusted: targets ? adjusted : 0 };
 }

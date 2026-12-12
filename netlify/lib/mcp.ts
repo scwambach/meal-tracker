@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { firstDate, weekBudget } from "../../public/budget.js";
+import { bankShareOn, firstDate, weekBudget } from "../../public/budget.js";
 import { sentFields } from "./crud.ts";
 import { computeTargets, getProfile } from "./goals.ts";
 import {
@@ -250,6 +250,7 @@ export async function progress(date: string): Promise<string> {
     eatenBefore: sum(meals.filter((m) => m.date < date), "calories"),
     daysLeft,
     untracked,
+    bankShare: bankShareOn(targets, date),
   });
   const adjusted = Math.round(budget.adjusted);
   const dayEaten = sum(day, "calories");
