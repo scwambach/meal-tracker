@@ -359,11 +359,35 @@ function dayHero(t, date, wk) {
     ${
       two
         ? ringStat(label, t.calories, targets.daily_calories) +
-          ringStat(icon("week") + " Adjusted", t.calories, wk.dayGoal, badges || `<div class="banked">no change</div>`)
+          flipRing(
+            ringStat(icon("target") + " Adjusted", t.calories, wk.dayGoal, badges || `<div class="banked">no change</div>`),
+            ringStat(
+              icon("week") + " This week",
+              wk.total,
+              wk.weekGoal,
+              wk.weekEarned ? `<div class="banked num">+${n(wk.weekEarned)} from workouts</div>` : "",
+            ),
+          )
         : ringStat(label, t.calories, wk.dayGoal, badges)
     }
     ${weekBand(wk)}
   </section>`;
+}
+
+/** Two rings in one spot; tapping switches between them, and the choice is remembered on this device. */
+function flipRing(front, back) {
+  const flipped = store.get("weekRing") === "1";
+  return `<button class="flip" data-flip aria-pressed="${flipped}">
+    <div class="flip-face">${front}</div>
+    <div class="flip-face">${back}</div>
+    <div class="flip-dots" aria-hidden="true"><i></i><i></i></div>
+  </button>`;
+}
+
+function toggleRing(el) {
+  const flipped = el.getAttribute("aria-pressed") !== "true";
+  el.setAttribute("aria-pressed", flipped);
+  store.set("weekRing", flipped ? "1" : "");
 }
 
 function ringStat(label, eaten, goal, extra = "") {
@@ -1190,6 +1214,8 @@ const goDay = (date) => (location.hash = date >= today() ? "#/" : `#/d/${date}`)
 document.addEventListener("click", (e) => {
   const del = e.target.closest("[data-delete]");
   if (del) return deleteRecord(del.dataset.delete, del.dataset.id);
+  const flip = e.target.closest("[data-flip]");
+  if (flip) return toggleRing(flip);
   const go = e.target.closest("[data-go]");
   if (go && !go.disabled) return goDay(go.dataset.go);
   const meal = e.target.closest(".meal[data-id]");

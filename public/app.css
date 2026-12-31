@@ -224,6 +224,14 @@ dialog.sheet[open] { animation: up 0.24s cubic-bezier(0.2, 0.9, 0.3, 1); }
 .ring-label { font-size: 0.85rem; font-weight: 700; opacity: 0.9; margin-top: 2px; }
 .hero-rings { display: grid; grid-template-columns: 1fr; gap: 12px; padding: 18px 16px; }
 .hero-rings.two { grid-template-columns: 1fr 1fr; }
+/* Two rings stacked in one spot, so switching between them never moves the page */
+.flip { display: grid; justify-items: stretch; align-content: start; gap: 10px; min-width: 0; border-radius: 18px; -webkit-tap-highlight-color: transparent; }
+.flip:focus-visible { outline: 2px solid #fff; outline-offset: 4px; }
+.flip-face { grid-area: 1 / 1; min-width: 0; transition: opacity 0.2s, visibility 0.2s; }
+.flip[aria-pressed="false"] .flip-face:nth-child(2), .flip[aria-pressed="true"] .flip-face:nth-child(1) { opacity: 0; visibility: hidden; }
+.flip-dots { display: flex; justify-content: center; gap: 6px; }
+.flip-dots i { width: 6px; height: 6px; border-radius: 50%; background: #fff; opacity: 0.35; }
+.flip[aria-pressed="false"] i:nth-child(1), .flip[aria-pressed="true"] i:nth-child(2) { opacity: 1; }
 .ring-stat { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; }
 .ring-stat-label { display: flex; align-items: center; gap: 6px; font-size: 0.85rem; font-weight: 800; opacity: 0.92; }
 .ring-stat-label svg { width: 16px; height: 16px; }
