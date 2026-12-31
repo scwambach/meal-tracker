@@ -250,16 +250,22 @@ export async function progress(date: string): Promise<string> {
   });
   const dayEaten = sum(day, "calories");
   const share = `${targets.eat_back * 100}% of the burn`;
-  const dayGoal = budget.dayGoal + budget.makeup; // before making up for overage
+  // With carry_overage the day has two numbers, like the app's two rings: the plain daily goal and an adjusted one.
+  const two = targets.carry_overage;
+  const dayGoal = two ? targets.daily_calories : budget.dayGoal;
+  const why = [
+    budget.dayEarned && `+${budget.dayEarned} kcal from that day's workouts (${share})`,
+    budget.makeup && `-${budget.makeup} kcal to make up for going over earlier this week`,
+  ].filter(Boolean).join(", ");
 
   return [
     `Day ${date}: ${dayEaten} of ${dayGoal} kcal eaten (${left(dayGoal, dayEaten)})` +
-      (budget.dayEarned ? `; goal includes +${budget.dayEarned} kcal from that day's workouts (${share}). ` : ". ") +
+      (!two && why ? `; goal includes ${why}. ` : ". ") +
       `Protein ${sum(day, "protein_g")}/${targets.protein_g}g, carbs ${sum(day, "carbs_g")}/${targets.carbs_g}g, fat ${sum(day, "fat_g")}/${targets.fat_g}g.`,
-    ...(budget.makeup
+    ...(two && why
       ? [
           `Adjusted goal for ${date}: ${budget.dayGoal} kcal (${left(budget.dayGoal, dayEaten)}), ` +
-            `${budget.makeup} kcal lower to make up for going over earlier this week. Go by this one.`,
+            `which is the daily goal ${why}. Go by this one.`,
         ]
       : []),
     `Week ${weekStart} to ${weekEnd}: ${sum(meals, "calories")} of ${budget.weekGoal} kcal eaten ` +

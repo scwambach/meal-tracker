@@ -348,23 +348,20 @@ function dayHero(t, date, wk) {
     <a class="cta" href="#/goals">${icon("target")}<span><b>Set your goals</b><br>See how many calories you have left</span>${icon("right")}</a>`;
   }
   const dayName = date === today() ? "Today" : parseDay(date).toLocaleDateString(undefined, { weekday: "long" });
-  // People whose overage carries forward also get an Adjusted ring: the day's goal minus their share of it.
-  const adjusted = targets.carry_overage
-    ? ringStat(
-        icon("week") + " Adjusted",
-        t.calories,
-        wk.dayGoal,
-        wk.makeup ? `<div class="banked under num">−${n(wk.makeup)} for going over</div>` : `<div class="banked">no change</div>`,
-      )
-    : "";
-  return `<section class="hero hero-rings ${adjusted ? "two" : ""}">
-    ${ringStat(
-      icon("flame") + " " + dayName,
-      t.calories,
-      wk.dayGoal + wk.makeup,
-      wk.dayEarned ? `<div class="banked num">+${n(wk.dayEarned)} from workouts</div>` : "",
-    )}
-    ${adjusted}
+  const label = icon("flame") + " " + dayName;
+  const badges =
+    (wk.dayEarned ? `<div class="banked num">+${n(wk.dayEarned)} from workouts</div>` : "") +
+    (wk.makeup ? `<div class="banked under num">−${n(wk.makeup)} for going over</div>` : "");
+  // People whose overage carries forward get two rings: their plain daily goal, and an Adjusted one with
+  // that day's workouts added and earlier overage taken off. Everyone else gets one with workouts added.
+  const two = targets.carry_overage;
+  return `<section class="hero hero-rings ${two ? "two" : ""}">
+    ${
+      two
+        ? ringStat(label, t.calories, targets.daily_calories) +
+          ringStat(icon("week") + " Adjusted", t.calories, wk.dayGoal, badges || `<div class="banked">no change</div>`)
+        : ringStat(label, t.calories, wk.dayGoal, badges)
+    }
     ${weekBand(wk)}
   </section>`;
 }
