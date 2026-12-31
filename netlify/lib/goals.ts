@@ -40,12 +40,10 @@ export type Targets = {
   carbs_g: number;
   fat_g: number;
   fiber_g: number;
-  /** Share (0–1) of banked calories this person gets to spend; see weekBudget in public/budget.js. */
-  bank_share: number;
-  /** First day (YYYY-MM-DD) bank_share applies, if it doesn't always. */
-  bank_share_from?: string;
-  /** True when all workout burn is added to the day and the week, with no adjusted budget; see public/budget.js. */
-  full_eat_back: boolean;
+  /** Share (0-1) of workout burn this person gets back; see budgetFor in public/budget.js. */
+  eat_back: number;
+  /** Whether going over comes off the rest of the week's days. */
+  carry_overage: boolean;
   /** True when the requested pace would put intake under the safe minimum, so it was raised. */
   floored: boolean;
 };
@@ -75,9 +73,8 @@ export function computeTargets(p: Profile): Targets {
     carbs_g: Math.round(carbs),
     fat_g: Math.round(fat),
     fiber_g: Math.round((daily / 1000) * 14),
-    bank_share: currentUser()?.bankShare ?? 1,
-    bank_share_from: currentUser()?.bankShareFrom,
-    full_eat_back: currentUser()?.fullEatBack ?? false,
+    eat_back: currentUser()?.eatBack ?? 0.25,
+    carry_overage: currentUser()?.carryOverage ?? false,
     floored: wanted < minimum,
   };
 }

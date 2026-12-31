@@ -1,4 +1,4 @@
-// Tests for Ask Claude's model routing and each person's workout calorie rules.
+// Tests for Ask Claude's model routing and each person's calorie budget rules.
 //
 //   node scripts/test-chat.ts                      routing and budget checks only (free, no API calls)
 //   npm run test:live                              also sends real messages to the Claude API
@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { HAIKU, SONNET, pickModel } from "../netlify/lib/route.ts";
 import { computeTargets } from "../netlify/lib/goals.ts";
 import { users, withUser as asUser } from "../netlify/lib/users.ts";
-import { dayGoal, eatBackShare, weekBudget } from "../public/budget.js";
+import { budgetFor } from "../public/budget.js";
 
 const args = process.argv.slice(2);
 let failed = 0;
@@ -55,18 +55,44 @@ for (const [text, hasImage, wantModel, wantSearch] of cases) {
   check(`${JSON.stringify(text)}${hasImage ? " + photo" : ""} -> ${want}`, ok, ok ? "" : `got ${got.model}${got.webSearch ? " + search" : ""}`);
 }
 
-// ---- workout calories (free) ----
-console.log("\nWorkout calories (400 kcal burned)");
-for (const [id, wantDay, wantWeek] of [["", 0, 100], ["user2", 400, 400]] as const) {
-  const targets = asUser(users().find((u) => u.id === id)!, () =>
+// ---- calorie budgets (free) ----
+console.log("\nCalorie budgets");
+const targetsOf = (id: string) => ({
+  ...asUser(users().find((u) => u.id === id)!, () =>
     computeTargets({ sex: "female", age: 40, height_cm: 168, weight_kg: 70, activity: "light", pace: "moderate", units: "imperial", week_start: "monday" }),
-  );
-  const day = dayGoal(targets, 400) - targets.daily_calories;
-  const week = weekBudget({
-    weekly: targets.weekly_calories, daily: targets.daily_calories, burned: 400, eatenBefore: 0, daysLeft: 7, eatBack: eatBackShare(targets),
-  }).earned;
-  check(`${id || "first user"}: +${wantDay} that day, +${wantWeek} that week`, day === wantDay && week === wantWeek, `got +${day}, +${week}`);
+  ),
+  daily_calories: 1700,
+});
+const [one, two] = [targetsOf(""), targetsOf("user2")];
+const monday = { burnedToday: 0, burnedBefore: 0, eatenBefore: 0, daysBefore: 0, daysLeft: 7 };
+const tuesday = { ...monday, daysBefore: 1, daysLeft: 6 };
+const same = (label: string, got: number, want: number) => check(label, got === want, `got ${got}, want ${want}`);
+same("first user: 500 burned adds 125 that day", budgetFor(one, { ...monday, burnedToday: 500 }).dayGoal, 1825);
+same("first user: 500 burned adds 125 that week", budgetFor(one, { ...monday, burnedToday: 500 }).weekGoal, 7 * 1700 + 125);
+same("first user: 300 over comes off the next 6 days", budgetFor(one, { ...tuesday, eatenBefore: 2000 }).dayGoal, 1650);
+same("first user: eating under doesn't raise the next day", budgetFor(one, { ...tuesday, eatenBefore: 1200 }).dayGoal, 1700);
+same("second user: 500 burned adds 500 that day", budgetFor(two, { ...monday, burnedToday: 500 }).dayGoal, 2200);
+same("second user: going over doesn't lower the next day", budgetFor(two, { ...tuesday, eatenBefore: 2000 }).dayGoal, 1700);
+
+// Random weeks: eat anything for the first few days, then to each day's goal. The week must not end over,
+// unless those first days alone already ate the whole week.
+let [over, impossible] = [0, 0];
+for (let run = 0; run < 20000; run++) {
+  let [eatenBefore, burnedBefore, weekGoal, eatenFree] = [0, 0, 0, 0];
+  const free = Math.floor(Math.random() * 7);
+  for (let d = 0; d < 7; d++) {
+    const burnedToday = Math.random() < 0.5 ? Math.round(Math.random() * 900) : 0;
+    const b = budgetFor(one, { burnedToday, burnedBefore, eatenBefore, daysBefore: d, daysLeft: 7 - d });
+    eatenBefore += d < free ? Math.round(Math.random() * 3000) : b.dayGoal;
+    if (d < free) eatenFree = eatenBefore;
+    burnedBefore += burnedToday;
+    weekGoal = b.weekGoal;
+  }
+  if (eatenFree > weekGoal) impossible++;
+  else if (eatenBefore > weekGoal + 7) over++; // a few kcal of rounding
 }
+check("random weeks are nearly all recoverable", impossible < 1000, `${impossible} already over before the ring was followed`);
+same("first user: weeks that end over after eating to the ring (20,000 random weeks)", over, 0);
 
 // ---- live (costs money) ----
 if (args.includes("--live")) {
@@ -86,7 +112,7 @@ if (args.includes("--live")) {
   const { saveProfile, saveInstructions, getInstructions } = await import("../netlify/lib/goals.ts");
   const { createMeal, listMeals } = await import("../netlify/lib/meals.ts");
   const { withUser } = await import("../netlify/lib/users.ts");
-  const user = { id: "livetest", dietNote: "Leans plant-based." };
+  const user = { id: "livetest", dietNote: "Leans plant-based.", eatBack: 0.25, carryOverage: true };
   const { nowLocal } = await import("../netlify/lib/mcp.ts");
   const shift = (days: number) => new Date(Date.parse(nowLocal().date + "T12:00:00Z") + days * 864e5).toISOString().slice(0, 10);
 

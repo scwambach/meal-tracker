@@ -222,9 +222,7 @@ dialog.sheet[open] { animation: up 0.24s cubic-bezier(0.2, 0.9, 0.3, 1); }
 .ring-center { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
 .ring-num { font-size: 2.1rem; font-weight: 800; letter-spacing: -0.03em; line-height: 1; }
 .ring-label { font-size: 0.85rem; font-weight: 700; opacity: 0.9; margin-top: 2px; }
-.hero-rings { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 18px 16px; }
-/* One ring instead of two, for people without an adjusted budget */
-.hero-rings.solo { grid-template-columns: 1fr; }
+.hero-rings { display: grid; grid-template-columns: 1fr; gap: 12px; padding: 18px 16px; }
 .ring-stat { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; }
 .ring-stat-label { display: flex; align-items: center; gap: 6px; font-size: 0.85rem; font-weight: 800; opacity: 0.92; }
 .ring-stat-label svg { width: 16px; height: 16px; }

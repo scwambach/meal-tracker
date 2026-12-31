@@ -1,4 +1,4 @@
-import { bankShareOn, dayGoal, eatBackShare, firstDate, weekBudget } from "./budget.js";
+import { budgetFor, firstDate } from "./budget.js";
 import { initChat } from "./chat.js";
 
 const ICONS = {
@@ -348,28 +348,12 @@ function dayHero(t, date, wk) {
     <a class="cta" href="#/goals">${icon("target")}<span><b>Set your goals</b><br>See how many calories you have left</span>${icon("right")}</a>`;
   }
   const dayName = date === today() ? "Today" : parseDay(date).toLocaleDateString(undefined, { weekday: "long" });
-  if (targets.full_eat_back) {
-    const goal = goalOn(date);
-    const earned = goal - targets.daily_calories;
-    return `<section class="hero hero-rings solo">
-      ${ringStat(
-        icon("flame") + " " + dayName,
-        t.calories,
-        goal,
-        earned ? `<div class="banked num">+${n(earned)} from workouts</div>` : "",
-      )}
-      ${weekBand(wk)}
-    </section>`;
-  }
-  const banked = wk.adjusted - targets.daily_calories;
+  const badges = [
+    wk.dayEarned ? `<div class="banked num">+${n(wk.dayEarned)} from workouts</div>` : "",
+    wk.makeup ? `<div class="banked under num">−${n(wk.makeup)} for going over</div>` : "",
+  ].join("");
   return `<section class="hero hero-rings">
-    ${ringStat(icon("flame") + " " + dayName, t.calories, targets.daily_calories)}
-    ${ringStat(
-      icon("week") + " Adjusted",
-      t.calories,
-      wk.adjusted,
-      `<div class="banked num ${banked < 0 ? "under" : ""}">${banked < 0 ? "−" : "+"}${n(Math.abs(banked))} ${banked < 0 ? "below goal" : "banked"}</div>`,
-    )}
+    ${ringStat(icon("flame") + " " + dayName, t.calories, wk.dayGoal, badges)}
     ${weekBand(wk)}
   </section>`;
 }
@@ -394,39 +378,33 @@ function ringStat(label, eaten, goal, extra = "") {
 function weekBand(wk) {
   return `<div class="week-band">
     <div class="ring-stat-label">${icon("week")} This week</div>
-    <div class="week-band-num num">${n(wk.total)}<small>of ${n(wk.goal)}</small></div>
-    ${wk.earned ? `<div class="week-band-sub num">${icon("activity")} +${n(wk.earned)} from workouts</div>` : ""}
+    <div class="week-band-num num">${n(wk.total)}<small>of ${n(wk.weekGoal)}</small></div>
+    ${wk.weekEarned ? `<div class="week-band-sub num">${icon("activity")} +${n(wk.weekEarned)} from workouts</div>` : ""}
   </div>`;
 }
 
-/** The calorie goal for `date`, including that day's workouts for people who get their full burn back. */
-const goalOn = (date) =>
-  dayGoal(targets, workouts.reduce((a, w) => a + (w.date === date ? w.calories_burned : 0), 0));
-
+/** What was eaten in the week of `date`, and the goals for that day and week (budgetFor in budget.js). */
 function weekStats(date, days) {
   const week = weekDays(date);
   const eaten = week.map((d) => sumTotals(days.get(d) ?? []).calories);
   const total = eaten.reduce((a, b) => a + b, 0);
-  // Workouts up to and including this day add a share of their burn to the week.
-  const burned = workouts.filter((w) => week.includes(w.date) && w.date <= date).reduce((a, w) => a + w.calories_burned, 0);
+  if (!targets) return { week, eaten, total };
+  const burned = (when) => workouts.reduce((a, w) => a + (when(w.date) ? w.calories_burned : 0), 0);
   const started = firstDate(...[meals, workouts, weights].map((list) => list.reduce((min, x) => (min && min < x.date ? min : x.date), "")));
-  const { earned, goal, adjusted } = weekBudget({
-    weekly: targets?.weekly_calories ?? 0,
-    daily: targets?.daily_calories ?? 0,
-    burned,
+  const budget = budgetFor(targets, {
+    burnedToday: burned((d) => d === date),
+    burnedBefore: burned((d) => d >= week[0] && d < date),
     eatenBefore: week.reduce((a, d, i) => a + (d < date ? eaten[i] : 0), 0),
+    daysBefore: week.filter((d) => d < date && (!started || d >= started)).length,
     daysLeft: week.filter((d) => d >= date).length,
-    untracked: started ? week.filter((d) => d < date && d < started).length : 0,
-    bankShare: bankShareOn(targets, date),
-    eatBack: eatBackShare(targets),
   });
-  return { week, eaten, total, goal, earned, adjusted: targets ? adjusted : 0 };
+  return { week, eaten, total, ...budget };
 }
 
-function weekCard(date, wk) {
+function weekCard(date, wk, days) {
   if (!targets) return "";
   const { week, eaten } = wk;
-  const goals = week.map(goalOn);
+  const goals = week.map((d) => weekStats(d, days).dayGoal);
   const max = Math.max(targets.daily_calories * 1.25, ...goals, ...eaten);
 
   return `<section class="card week">
@@ -458,7 +436,7 @@ function dayView(date) {
     </header>
     ${dayHero(t, date, wk)}
     <div class="chips">${MACROS.map((m) => chip(m, t[m.key], targets?.[m.key])).join("")}</div>
-    ${weekCard(date, wk)}
+    ${weekCard(date, wk, days)}
     <div class="section-title">${list.length ? `${list.length} meal${list.length === 1 ? "" : "s"}` : "Meals"}</div>
     ${
       list.length
@@ -468,8 +446,7 @@ function dayView(date) {
 }
 
 // ---- Workouts ----
-// A quarter of burned calories (EAT_BACK in budget.js) is added to the weekly food allotment and the daily goal
-// doesn't change, except with full_eat_back, where all of it is added to both the day and the week.
+// The person's eat_back share of burned calories is added to that day's goal and to the week (budget.js).
 function workoutCard(w) {
   const t = workoutType(w);
   const sub = [fmtDuration(w.duration_min), INTENSITY[w.intensity], w.distance].filter(Boolean).join(" · ");
@@ -510,9 +487,9 @@ function workoutsView() {
         .join("")}</div>
     </section>
     <p class="fine-note">${icon("bulb")}<span>${
-      targets?.full_eat_back
+      targets?.eat_back === 1
         ? "Everything you burn is added to that day's calories and to your week."
-        : "A quarter of what you burn is added to your weekly calories. Your daily goal stays the same."
+        : `${r((targets?.eat_back ?? 0.25) * 100)}% of what you burn is added to that day's calories and to your week.`
     }</span></p>
     ${
       days.length
@@ -807,10 +784,10 @@ function weekLabel(start) {
   return `${first} – ${last}`;
 }
 
-function historyRow(date, list, total, scale) {
+function historyRow(date, list, total, scale, goal) {
   const emojis = [...new Set(list.map((m) => typeOf(m).emoji))].join("");
-  const over = targets && total > goalOn(date);
-  const diff = targets ? goalOn(date) - total : null;
+  const over = targets && total > goal;
+  const diff = targets ? goal - total : null;
   return `<button class="day-row" data-go="${date}">
     <div class="when"><b>${esc(dayLabel(date))}</b><span class="emojis">${emojis}</span></div>
     <div class="right">
@@ -843,23 +820,23 @@ function historyView() {
         ? `<div class="weeks">${[...weeks]
             .map(([start, wdays]) => {
               const wk = weekStats(shiftDay(start, 6), dayMap); // last day, so all of the week's workouts count
-              const over = targets && wk.total > wk.goal;
-              const diff = wk.goal - wk.total;
+              const over = targets && wk.total > wk.weekGoal;
+              const diff = wk.weekGoal - wk.total;
               const open = weekOpen.get(start) ?? start === thisWeek;
               return `<details class="week-group" data-week="${start}" ${open ? "open" : ""}>
                 <summary class="week-row">
                   <span class="chev">${icon("right")}</span>
                   <div class="when"><b>${esc(weekLabel(start))}</b>
                     <span class="sub">${wdays.length} day${wdays.length === 1 ? "" : "s"} logged${
-                      wk.earned ? ` · +${n(wk.earned)} from workouts` : ""
+                      wk.weekEarned ? ` · +${n(wk.weekEarned)} from workouts` : ""
                     }</span></div>
                   <div class="right">
                     <div class="meal-kcal num">${n(wk.total)}<small>kcal</small></div>
-                    ${targets ? `<div class="diff ${over ? "over" : ""}">${over ? `${n(-diff)} over` : `${n(diff)} under`} of ${n(wk.goal)}</div>` : ""}
-                    ${targets ? `<div class="bar ${over ? "over" : ""}"><span style="width:${Math.min(1, wk.total / Math.max(1, wk.goal)) * 100}%"></span></div>` : ""}
+                    ${targets ? `<div class="diff ${over ? "over" : ""}">${over ? `${n(-diff)} over` : `${n(diff)} under`} of ${n(wk.weekGoal)}</div>` : ""}
+                    ${targets ? `<div class="bar ${over ? "over" : ""}"><span style="width:${Math.min(1, wk.total / Math.max(1, wk.weekGoal)) * 100}%"></span></div>` : ""}
                   </div>
                 </summary>
-                <div class="days">${wdays.map(([date, list]) => historyRow(date, list, totals.get(date), scale)).join("")}</div>
+                <div class="days">${wdays.map(([date, list]) => historyRow(date, list, totals.get(date), scale, weekStats(date, dayMap).dayGoal)).join("")}</div>
               </details>`;
             })
             .join("")}</div>`

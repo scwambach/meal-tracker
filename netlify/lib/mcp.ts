@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { bankShareOn, dayGoal, eatBackShare, firstDate, weekBudget } from "../../public/budget.js";
+import { budgetFor, firstDate } from "../../public/budget.js";
 import { sentFields } from "./crud.ts";
 import { computeTargets, getProfile } from "./goals.ts";
 import {
@@ -237,40 +237,31 @@ export async function progress(date: string): Promise<string> {
   const left = (goal: number, eaten: number) =>
     goal - eaten >= 0 ? `${goal - eaten} left` : `${eaten - goal} over`;
 
-  // Workouts up to and including this day add a share of their burn to the week.
-  const burned = workouts.filter((w) => w.date <= date).reduce((a, w) => a + w.calories_burned, 0);
+  const burned = (list: Workout[]) => list.reduce((a, w) => a + w.calories_burned, 0);
   const daysLeft = Math.round((Date.parse(weekEnd) - Date.parse(date)) / 86400000) + 1;
-  // Days of the week before tracking started (and before this day) don't count toward the week.
-  const untracked = started ? Array.from({ length: 7 - daysLeft }, (_, i) => shiftDay(weekStart, i)).filter((d) => d < started).length : 0;
-  const budget = weekBudget({
-    weekly: targets.weekly_calories,
-    daily: targets.daily_calories,
-    burned,
+  // Days of the week before tracking started don't count toward the week.
+  const daysBefore = Array.from({ length: 7 - daysLeft }, (_, i) => shiftDay(weekStart, i)).filter((d) => !started || d >= started).length;
+  const budget = budgetFor(targets, {
+    burnedToday: burned(workouts.filter((w) => w.date === date)),
+    burnedBefore: burned(workouts.filter((w) => w.date < date)),
     eatenBefore: sum(meals.filter((m) => m.date < date), "calories"),
+    daysBefore,
     daysLeft,
-    untracked,
-    bankShare: bankShareOn(targets, date),
-    eatBack: eatBackShare(targets),
   });
-  const burnedToday = workouts.filter((w) => w.date === date).reduce((a, w) => a + w.calories_burned, 0);
-  const goalToday = dayGoal(targets, burnedToday);
-  const earnedToday = goalToday - targets.daily_calories;
-  const adjusted = Math.round(budget.adjusted);
   const dayEaten = sum(day, "calories");
+  const share = `${targets.eat_back * 100}% of the burn`;
+  const why = [
+    budget.dayEarned && `+${budget.dayEarned} kcal from today's workouts (${share})`,
+    budget.makeup && `-${budget.makeup} kcal to make up for going over earlier this week`,
+  ].filter(Boolean);
 
   return [
-    `Day ${date}: ${dayEaten} of ${goalToday} kcal eaten (${left(goalToday, dayEaten)})` +
-      (earnedToday ? `; goal includes +${earnedToday} kcal burned in workouts. ` : ". ") +
+    `Day ${date}: ${dayEaten} of ${budget.dayGoal} kcal eaten (${left(budget.dayGoal, dayEaten)})` +
+      (why.length ? `; goal is ${targets.daily_calories} kcal ${why.join(" and ")}. ` : ". ") +
       `Protein ${sum(day, "protein_g")}/${targets.protein_g}g, carbs ${sum(day, "carbs_g")}/${targets.carbs_g}g, fat ${sum(day, "fat_g")}/${targets.fat_g}g.`,
-    ...(targets.full_eat_back
-      ? []
-      : [
-          `Adjusted budget for ${date} (weekly allotment spread over the ${daysLeft} day${daysLeft === 1 ? "" : "s"} left): ` +
-            `${adjusted} kcal (${left(adjusted, dayEaten)}).`,
-        ]),
-    `Week ${weekStart} to ${weekEnd}: ${sum(meals, "calories")} of ${budget.goal} kcal eaten ` +
-      `(${left(budget.goal, sum(meals, "calories"))})` +
-      (budget.earned ? `; allotment includes +${budget.earned} kcal from workouts (${eatBackShare(targets) * 100}% of ~${burned} burned).` : "."),
+    `Week ${weekStart} to ${weekEnd}: ${sum(meals, "calories")} of ${budget.weekGoal} kcal eaten ` +
+      `(${left(budget.weekGoal, sum(meals, "calories"))})` +
+      (budget.weekEarned ? `; includes +${budget.weekEarned} kcal from workouts (${share}).` : "."),
   ].join("\n");
 }
 
