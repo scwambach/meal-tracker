@@ -1,6 +1,6 @@
-// Tests for Ask Claude's model routing.
+// Tests for Ask Claude's model routing and each person's workout calorie rules.
 //
-//   node scripts/test-chat.ts                      routing checks only (free, no API calls)
+//   node scripts/test-chat.ts                      routing and budget checks only (free, no API calls)
 //   npm run test:live                              also sends real messages to the Claude API
 //   npm run test:live -- --photo x.jpg             and a photo of food
 //
@@ -11,6 +11,9 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HAIKU, SONNET, pickModel } from "../netlify/lib/route.ts";
+import { computeTargets } from "../netlify/lib/goals.ts";
+import { users, withUser as asUser } from "../netlify/lib/users.ts";
+import { dayGoal, eatBackShare, weekBudget } from "../public/budget.js";
 
 const args = process.argv.slice(2);
 let failed = 0;
@@ -50,6 +53,19 @@ for (const [text, hasImage, wantModel, wantSearch] of cases) {
   const ok = got.model === wantModel && got.webSearch === wantSearch;
   const want = `${wantModel}${wantSearch ? " + search" : ""}`;
   check(`${JSON.stringify(text)}${hasImage ? " + photo" : ""} -> ${want}`, ok, ok ? "" : `got ${got.model}${got.webSearch ? " + search" : ""}`);
+}
+
+// ---- workout calories (free) ----
+console.log("\nWorkout calories (400 kcal burned)");
+for (const [id, wantDay, wantWeek] of [["", 0, 100], ["user2", 400, 400]] as const) {
+  const targets = asUser(users().find((u) => u.id === id)!, () =>
+    computeTargets({ sex: "female", age: 40, height_cm: 168, weight_kg: 70, activity: "light", pace: "moderate", units: "imperial", week_start: "monday" }),
+  );
+  const day = dayGoal(targets, 400) - targets.daily_calories;
+  const week = weekBudget({
+    weekly: targets.weekly_calories, daily: targets.daily_calories, burned: 400, eatenBefore: 0, daysLeft: 7, eatBack: eatBackShare(targets),
+  }).earned;
+  check(`${id || "first user"}: +${wantDay} that day, +${wantWeek} that week`, day === wantDay && week === wantWeek, `got +${day}, +${week}`);
 }
 
 // ---- live (costs money) ----

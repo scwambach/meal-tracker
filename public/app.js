@@ -1,4 +1,4 @@
-import { bankShareOn, firstDate, weekBudget } from "./budget.js";
+import { bankShareOn, dayGoal, eatBackShare, firstDate, weekBudget } from "./budget.js";
 import { initChat } from "./chat.js";
 
 const ICONS = {
@@ -348,6 +348,19 @@ function dayHero(t, date, wk) {
     <a class="cta" href="#/goals">${icon("target")}<span><b>Set your goals</b><br>See how many calories you have left</span>${icon("right")}</a>`;
   }
   const dayName = date === today() ? "Today" : parseDay(date).toLocaleDateString(undefined, { weekday: "long" });
+  if (targets.full_eat_back) {
+    const goal = goalOn(date);
+    const earned = goal - targets.daily_calories;
+    return `<section class="hero hero-rings solo">
+      ${ringStat(
+        icon("flame") + " " + dayName,
+        t.calories,
+        goal,
+        earned ? `<div class="banked num">+${n(earned)} from workouts</div>` : "",
+      )}
+      ${weekBand(wk)}
+    </section>`;
+  }
   const banked = wk.adjusted - targets.daily_calories;
   return `<section class="hero hero-rings">
     ${ringStat(icon("flame") + " " + dayName, t.calories, targets.daily_calories)}
@@ -386,6 +399,10 @@ function weekBand(wk) {
   </div>`;
 }
 
+/** The calorie goal for `date`, including that day's workouts for people who get their full burn back. */
+const goalOn = (date) =>
+  dayGoal(targets, workouts.reduce((a, w) => a + (w.date === date ? w.calories_burned : 0), 0));
+
 function weekStats(date, days) {
   const week = weekDays(date);
   const eaten = week.map((d) => sumTotals(days.get(d) ?? []).calories);
@@ -401,6 +418,7 @@ function weekStats(date, days) {
     daysLeft: week.filter((d) => d >= date).length,
     untracked: started ? week.filter((d) => d < date && d < started).length : 0,
     bankShare: bankShareOn(targets, date),
+    eatBack: eatBackShare(targets),
   });
   return { week, eaten, total, goal, earned, adjusted: targets ? adjusted : 0 };
 }
@@ -408,15 +426,16 @@ function weekStats(date, days) {
 function weekCard(date, wk) {
   if (!targets) return "";
   const { week, eaten } = wk;
-  const max = Math.max(targets.daily_calories * 1.25, ...eaten);
+  const goals = week.map(goalOn);
+  const max = Math.max(targets.daily_calories * 1.25, ...goals, ...eaten);
 
   return `<section class="card week">
     <div class="bars">${week
       .map((d, i) => {
         const h = (eaten[i] / max) * 100;
-        const cls = [d === date && "sel", d > today() && "future", eaten[i] > targets.daily_calories && "over"].filter(Boolean).join(" ");
+        const cls = [d === date && "sel", d > today() && "future", eaten[i] > goals[i] && "over"].filter(Boolean).join(" ");
         return `<button class="bar-col ${cls}" data-go="${d}" ${d > today() ? "disabled" : ""} aria-label="${esc(dayLabel(d))}: ${r(eaten[i])} kcal">
-          <div class="bar-track"><div class="goal-line" style="bottom:${(targets.daily_calories / max) * 100}%"></div>
+          <div class="bar-track"><div class="goal-line" style="bottom:${(goals[i] / max) * 100}%"></div>
             <span style="height:${h}%"></span></div>
           <small>${parseDay(d).toLocaleDateString(undefined, { weekday: "narrow" })}</small>
         </button>`;
@@ -449,7 +468,8 @@ function dayView(date) {
 }
 
 // ---- Workouts ----
-// A quarter of burned calories (EAT_BACK in budget.js) is added to the weekly food allotment; the daily goal never changes.
+// A quarter of burned calories (EAT_BACK in budget.js) is added to the weekly food allotment and the daily goal
+// doesn't change, except with full_eat_back, where all of it is added to both the day and the week.
 function workoutCard(w) {
   const t = workoutType(w);
   const sub = [fmtDuration(w.duration_min), INTENSITY[w.intensity], w.distance].filter(Boolean).join(" · ");
@@ -489,7 +509,11 @@ function workoutsView() {
         )
         .join("")}</div>
     </section>
-    <p class="fine-note">${icon("bulb")}<span>A quarter of what you burn is added to your weekly calories. Your daily goal stays the same.</span></p>
+    <p class="fine-note">${icon("bulb")}<span>${
+      targets?.full_eat_back
+        ? "Everything you burn is added to that day's calories and to your week."
+        : "A quarter of what you burn is added to your weekly calories. Your daily goal stays the same."
+    }</span></p>
     ${
       days.length
         ? days
@@ -785,8 +809,8 @@ function weekLabel(start) {
 
 function historyRow(date, list, total, scale) {
   const emojis = [...new Set(list.map((m) => typeOf(m).emoji))].join("");
-  const over = targets && total > targets.daily_calories;
-  const diff = targets ? targets.daily_calories - total : null;
+  const over = targets && total > goalOn(date);
+  const diff = targets ? goalOn(date) - total : null;
   return `<button class="day-row" data-go="${date}">
     <div class="when"><b>${esc(dayLabel(date))}</b><span class="emojis">${emojis}</span></div>
     <div class="right">

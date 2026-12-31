@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { bankShareOn, firstDate, weekBudget } from "../../public/budget.js";
+import { bankShareOn, dayGoal, eatBackShare, firstDate, weekBudget } from "../../public/budget.js";
 import { sentFields } from "./crud.ts";
 import { computeTargets, getProfile } from "./goals.ts";
 import {
@@ -73,9 +73,8 @@ WORKOUTS: when the user tells you about exercise they did:
 2. If the activity, duration or intensity is unclear, ask first (e.g. how long, how hard,
    distance or pace, weights vs. circuits). Batch questions in one message.
 3. Call log_workout, recording assumptions and an honest confidence.
-4. A quarter (25%) of burned calories is added to that week's calorie allotment; the daily goal
-   does not change. log_workout returns the updated weekly numbers. Burn estimates run high, so
-   never suggest eating back more than that 25%.
+4. How much of the burn the user gets back is set per person. log_workout returns the updated
+   numbers with that already counted. Go by those, and never suggest eating back more than they show.
 
 WEIGHT: when the user tells you their weight, call log_weight with the number exactly as
 given (decimals are fine) and its unit. Their latest weigh-in automatically updates the weight
@@ -251,18 +250,27 @@ export async function progress(date: string): Promise<string> {
     daysLeft,
     untracked,
     bankShare: bankShareOn(targets, date),
+    eatBack: eatBackShare(targets),
   });
+  const burnedToday = workouts.filter((w) => w.date === date).reduce((a, w) => a + w.calories_burned, 0);
+  const goalToday = dayGoal(targets, burnedToday);
+  const earnedToday = goalToday - targets.daily_calories;
   const adjusted = Math.round(budget.adjusted);
   const dayEaten = sum(day, "calories");
 
   return [
-    `Day ${date}: ${dayEaten} of ${targets.daily_calories} kcal eaten (${left(targets.daily_calories, dayEaten)}). ` +
+    `Day ${date}: ${dayEaten} of ${goalToday} kcal eaten (${left(goalToday, dayEaten)})` +
+      (earnedToday ? `; goal includes +${earnedToday} kcal burned in workouts. ` : ". ") +
       `Protein ${sum(day, "protein_g")}/${targets.protein_g}g, carbs ${sum(day, "carbs_g")}/${targets.carbs_g}g, fat ${sum(day, "fat_g")}/${targets.fat_g}g.`,
-    `Adjusted budget for ${date} (weekly allotment spread over the ${daysLeft} day${daysLeft === 1 ? "" : "s"} left): ` +
-      `${adjusted} kcal (${left(adjusted, dayEaten)}).`,
+    ...(targets.full_eat_back
+      ? []
+      : [
+          `Adjusted budget for ${date} (weekly allotment spread over the ${daysLeft} day${daysLeft === 1 ? "" : "s"} left): ` +
+            `${adjusted} kcal (${left(adjusted, dayEaten)}).`,
+        ]),
     `Week ${weekStart} to ${weekEnd}: ${sum(meals, "calories")} of ${budget.goal} kcal eaten ` +
       `(${left(budget.goal, sum(meals, "calories"))})` +
-      (budget.earned ? `; allotment includes +${budget.earned} kcal from workouts (25% of ~${burned} burned).` : "."),
+      (budget.earned ? `; allotment includes +${budget.earned} kcal from workouts (${eatBackShare(targets) * 100}% of ~${burned} burned).` : "."),
   ].join("\n");
 }
 
@@ -441,8 +449,8 @@ export function createServer(userInstructions?: string): McpServer {
       title: "Log workout",
       description:
         "Save a workout with your estimate of calories burned, based on the user's stats (call " +
-        "get_my_stats first). Ask about duration or intensity first if they're unclear. 25% of the burn " +
-        "is added to that week's calorie allotment; the daily goal doesn't change.",
+        "get_my_stats first). Ask about duration or intensity first if they're unclear. Returns " +
+        "the updated calories left, with the user's share of the burn already added.",
       inputSchema: workoutFields,
     },
     async (input) => {

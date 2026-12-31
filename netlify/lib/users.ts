@@ -18,6 +18,11 @@ export type User = {
   bankShare?: number;
   /** First day (YYYY-MM-DD) bankShare applies; before it, all banked calories count. */
   bankShareFrom?: string;
+  /**
+   * Get back everything burned in a workout, added to that day's goal and to the week, and skip the
+   * adjusted budget. Without it, 25% of the burn is added to the week only.
+   */
+  fullEatBack?: boolean;
 };
 
 export function users(): User[] {
@@ -32,7 +37,13 @@ export function users(): User[] {
       bankShare: 0.5,
       bankShareFrom: "2026-12-13",
     },
-    { id: "user2", passcode: env.USER2_PASSCODE, mcpToken: env.USER2_MCP_TOKEN, dietNote: env.USER2_DIET_NOTE },
+    {
+      id: "user2",
+      passcode: env.USER2_PASSCODE,
+      mcpToken: env.USER2_MCP_TOKEN,
+      dietNote: env.USER2_DIET_NOTE,
+      fullEatBack: true,
+    },
   ];
 }
 
